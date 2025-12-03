@@ -1,5 +1,6 @@
 package com.example.soukify.ui.search;
 
+import android.app.AlertDialog;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -8,10 +9,13 @@ import android.text.TextWatcher;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ListView;
 import android.widget.ProgressBar;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
@@ -25,6 +29,7 @@ import com.example.soukify.data.remote.FirebaseManager;
 import com.example.soukify.data.remote.firebase.FirebaseShopService;
 import com.example.soukify.data.repositories.FavoritesRepository;
 import com.example.soukify.data.models.ShopModel;
+import com.google.firebase.firestore.FirebaseFirestore;
 import com.google.firebase.firestore.QueryDocumentSnapshot;
 
 import java.util.ArrayList;
@@ -36,6 +41,7 @@ public class SearchFragment extends Fragment implements ShopAdapter.OnShopClickL
     private EditText searchInput;
     private RecyclerView recyclerViewShops;
     private ProgressBar progressBar;
+    private TextView textViewVille;
 
     private LinearLayout catTapis, catFood, catPotterie, catHerbs,
             catJwellery, catMetal, catDraws, catWood;
@@ -43,13 +49,28 @@ public class SearchFragment extends Fragment implements ShopAdapter.OnShopClickL
     private Button btnPromotions, btnObjectType, btnSortBy, btnTopRated;
 
     private ShopAdapter shopAdapter;
-    private List<ShopModel> allShops = new ArrayList<>();
-    private List<ShopModel> filteredShops = new ArrayList<>();
+    private final List<ShopModel> allShops = new ArrayList<>();
+    private final List<ShopModel> filteredShops = new ArrayList<>();
     private String selectedCategory = "ALL";
+    private String selectedCity = null;
 
     private FirebaseShopService shopService;
     private FavoritesRepository favoritesRepository;
-    private List<String> favoriteShopIds = new ArrayList<>();
+    private final List<String> favoriteShopIds = new ArrayList<>();
+
+    private ListView suggestionsList;
+    private ArrayAdapter<String> suggestionsAdapter;
+    private List<String> suggestions = new ArrayList<>();
+    private Handler searchHandler = new Handler(Looper.getMainLooper());
+    private Runnable searchRunnable;
+
+    private boolean shopsLoaded = false;
+    private boolean favoritesLoaded = false;
+    private com.google.firebase.firestore.ListenerRegistration shopsListener;
+    private TextView textViewNotFound;
+
+    // Variable de classe pour garder l'état du tri actuel
+    private boolean isSortedByRecent = true;
 
     @Nullable
     @Override
@@ -58,27 +79,41 @@ public class SearchFragment extends Fragment implements ShopAdapter.OnShopClickL
 
         View view = inflater.inflate(R.layout.fragment_search, container, false);
 
-        // Initialiser Firebase
         FirebaseManager firebaseManager = FirebaseManager.getInstance(requireActivity().getApplication());
         shopService = new FirebaseShopService(firebaseManager.getFirestore());
         favoritesRepository = new FavoritesRepository(requireActivity().getApplication());
 
         initViews(view);
+
+        if (getArguments() != null) {
+            selectedCity = getArguments().getString("selectedCity");
+            if (selectedCity != null && textViewVille != null) {
+                textViewVille.setText(selectedCity);
+            }
+        }
+
         setupRecyclerView();
         setupCategoryListeners();
         setupSearchListener();
         setupFilterListeners();
+        setupSuggestions();
 
-        loadShopsFromFirebase();
         loadFavorites();
+        loadShopsFromFirebase();
 
         return view;
     }
 
+    // Dans la méthode initViews(), ajoute cette ligne :
     private void initViews(View view) {
         searchInput = view.findViewById(R.id.search_input);
         recyclerViewShops = view.findViewById(R.id.recycler_products);
         progressBar = view.findViewById(R.id.progress_bar);
+        textViewVille = view.findViewById(R.id.textView_ville);
+
+        // ⭐ AJOUTE CETTE LIGNE ⭐
+        suggestionsList = view.findViewById(R.id.suggestions_list);
+        textViewNotFound = view.findViewById(R.id.textView_not_found);
 
         catTapis = view.findViewById(R.id.cat_tapis);
         catFood = view.findViewById(R.id.cat_food);
@@ -90,9 +125,13 @@ public class SearchFragment extends Fragment implements ShopAdapter.OnShopClickL
         catWood = view.findViewById(R.id.cat_wood);
 
         btnPromotions = view.findViewById(R.id.btn_promotions);
-        btnObjectType = view.findViewById(R.id.btn_object_type);
+        btnObjectType = view.findViewById(R.id.btnLiv);
         btnSortBy = view.findViewById(R.id.btn_sort_by);
         btnTopRated = view.findViewById(R.id.btn_top_rated);
+
+        if (btnObjectType != null) {
+            btnObjectType.setOnClickListener(v -> filterByLivraison());
+        }
     }
 
     private void setupRecyclerView() {
@@ -101,252 +140,383 @@ public class SearchFragment extends Fragment implements ShopAdapter.OnShopClickL
         recyclerViewShops.setAdapter(shopAdapter);
     }
 
-    private void loadShopsFromFirebase() {
-        showLoading(true);
-        
-        shopService.getAllShops().get()
-                .addOnSuccessListener(querySnapshot -> {
-                    allShops.clear();
-                    filteredShops.clear();
-                    
-                    for (QueryDocumentSnapshot document : querySnapshot) {
-                        // Handle both old (Long) and new (String) createdAt formats
-                        ShopModel shop = new ShopModel();
-                        shop.setShopId(document.getId());
-                        
-                        // Set basic fields
-                        if (document.contains("name")) {
-                            shop.setName(document.getString("name"));
-                        }
-                        if (document.contains("category")) {
-                            shop.setCategory(document.getString("category"));
-                        }
-                        if (document.contains("location")) {
-                            shop.setLocation(document.getString("location"));
-                        }
-                        if (document.contains("imageUrl")) {
-                            String imageUrl = document.getString("imageUrl");
-                            shop.setImageUrl(imageUrl);
-                            android.util.Log.d("SearchFragment", "Shop: " + shop.getName() + ", imageUrl: " + imageUrl);
-                        } else {
-                            android.util.Log.d("SearchFragment", "Shop: " + shop.getName() + " has no imageUrl field");
-                        }
-                        if (document.contains("userId")) {
-                            shop.setUserId(document.getString("userId"));
-                        }
-                        if (document.contains("phone")) {
-                            shop.setPhone(document.getString("phone"));
-                        }
-                        if (document.contains("email")) {
-                            shop.setEmail(document.getString("email"));
-                        }
-                        if (document.contains("address")) {
-                            shop.setAddress(document.getString("address"));
-                        }
-                        if (document.contains("regionId")) {
-                            shop.setRegionId(document.getString("regionId"));
-                        }
-                        if (document.contains("cityId")) {
-                            shop.setCityId(document.getString("cityId"));
-                        }
-                        
-                        // Handle createdAt - convert Long to String if needed
-                        if (document.contains("createdAt")) {
-                            Object createdAtValue = document.get("createdAt");
-                            if (createdAtValue instanceof Long) {
-                                // Convert old timestamp to formatted string
-                                Long timestamp = (Long) createdAtValue;
-                                java.text.SimpleDateFormat sdf = new java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", java.util.Locale.getDefault());
-                                shop.setCreatedAt(sdf.format(new java.util.Date(timestamp)));
-                            } else if (createdAtValue instanceof String) {
-                                // Use new string format directly
-                                shop.setCreatedAt((String) createdAtValue);
-                            }
-                        }
-                        
-                        allShops.add(shop);
+    private void resetAllLikes() {
+        FirebaseFirestore db = FirebaseFirestore.getInstance();
+
+        db.collection("shops")
+                .get()
+                .addOnSuccessListener(queryDocumentSnapshots -> {
+                    int count = 0;
+                    for (com.google.firebase.firestore.DocumentSnapshot document : queryDocumentSnapshots) {
+                        db.collection("shops")
+                                .document(document.getId())
+                                .update(
+                                        "likesCount", 0,
+                                        "likedByUserIds", new ArrayList<>()
+                                );
+                        count++;
                     }
-                    
-                    // Debug logging
-                    android.util.Log.d("SearchFragment", "Loaded " + allShops.size() + " shops from Firebase");
-                    
-                    // Force all shops to start as non-favorite since favorites aren't loading
-                    for (ShopModel shop : allShops) {
-                        shop.setFavorite(false);
-                        android.util.Log.d("SearchFragment", "Set " + shop.getName() + " favorite to false");
-                    }
-                    
-                    filteredShops.addAll(allShops);
-                    shopAdapter.notifyDataSetChanged();
-                    showLoading(false);
-                    Toast.makeText(getContext(), allShops.size() + " boutique(s) chargée(s)", Toast.LENGTH_SHORT).show();
+                    safeToast("Tous les likes ont été réinitialisés (" + count + " boutiques)");
+                    loadShopsFromFirebase();
                 })
                 .addOnFailureListener(e -> {
-                    showError("Erreur lors du chargement des boutiques: " + e.getMessage());
+                    safeToast("Erreur lors de la réinitialisation: " + e.getMessage());
+                    android.util.Log.e("ResetLikes", "Erreur: ", e);
                 });
     }
 
-    private void showError(String message) {
-        if (getActivity() != null) {
-            getActivity().runOnUiThread(() -> {
+    private void loadShopsFromFirebase() {
+        showLoading(true);
+        shopsLoaded = false;
+
+        // ⭐ CHANGEMENT PRINCIPAL : .get() devient .addSnapshotListener() ⭐
+        shopService.getAllShops().addSnapshotListener((querySnapshot, error) -> {
+            // Gérer les erreurs
+            if (error != null) {
                 showLoading(false);
-                Toast.makeText(getContext(), message, Toast.LENGTH_SHORT).show();
+                safeToast("Erreur lors du chargement des boutiques: " + error.getMessage());
+                return;
+            }
+
+            // Vérifier que querySnapshot n'est pas null
+            if (querySnapshot == null) {
+                showLoading(false);
+                return;
+            }
+
+            // Le reste du code reste IDENTIQUE
+            allShops.clear();
+            filteredShops.clear();
+
+            for (QueryDocumentSnapshot document : querySnapshot) {
+                ShopModel shop = new ShopModel();
+                shop.setShopId(document.getId());
+
+                if (document.contains("name")) {
+                    shop.setName(document.getString("name"));
+                }
+                if (document.contains("category")) {
+                    shop.setCategory(document.getString("category"));
+                }
+                if (document.contains("location")) {
+                    shop.setLocation(document.getString("location"));
+                }
+                if (document.contains("imageUrl")) {
+                    String imageUrl = document.getString("imageUrl");
+                    shop.setImageUrl(imageUrl);
+                }
+                if (document.contains("userId")) {
+                    shop.setUserId(document.getString("userId"));
+                }
+                if (document.contains("phone")) {
+                    shop.setPhone(document.getString("phone"));
+                }
+                if (document.contains("email")) {
+                    shop.setEmail(document.getString("email"));
+                }
+                if (document.contains("address")) {
+                    shop.setAddress(document.getString("address"));
+                }
+                if (document.contains("regionId")) {
+                    shop.setRegionId(document.getString("regionId"));
+                }
+                if (document.contains("cityId")) {
+                    shop.setCityId(document.getString("cityId"));
+                }
+
+                // Handle hasLivraison
+                if (document.contains("hasLivraison")) {
+                    Object v = document.get("hasLivraison");
+                    if (v instanceof Boolean) {
+                        shop.setHasLivraison((Boolean) v);
+                    }
+                }
+
+                if (document.contains("createdAt")) {
+                    Object createdAtValue = document.get("createdAt");
+                    if (createdAtValue instanceof Long) {
+                        Long timestamp = (Long) createdAtValue;
+                        java.text.SimpleDateFormat sdf = new java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", java.util.Locale.getDefault());
+                        shop.setCreatedAt(sdf.format(new java.util.Date(timestamp)));
+                    } else if (createdAtValue instanceof String) {
+                        shop.setCreatedAt((String) createdAtValue);
+                    }
+                }
+
+                if (document.contains("likesCount")) {
+                    Object v = document.get("likesCount");
+                    if (v instanceof Number) shop.setLikesCount(((Number) v).intValue());
+                }
+
+                if (document.contains("likedByUserIds")) {
+                    Object v = document.get("likedByUserIds");
+                    if (v instanceof List) {
+                        List<String> likedUsers = (List<String>) v;
+                        shop.setLikedByUserIds(new ArrayList<>(likedUsers));
+
+                        String currentUserId = FirebaseManager.getInstance(requireActivity().getApplication()).getCurrentUserId();
+                        if (currentUserId != null && likedUsers.contains(currentUserId)) {
+                            shop.setLiked(true);
+                        }
+                    }
+                }
+
+                if (document.contains("searchCount")) {
+                    Object v = document.get("searchCount");
+                    if (v instanceof Number) shop.setSearchCount(((Number) v).intValue());
+                }
+                if (document.contains("hasPromotion")) {
+                    Object v = document.get("hasPromotion");
+                    if (v instanceof Boolean) shop.setHasPromotion((Boolean) v);
+                }
+
+                allShops.add(shop);
+            }
+
+            if (selectedCity != null && !selectedCity.isEmpty()) {
+                for (ShopModel shop : allShops) {
+                    String shopLocation = safeString(shop.getLocation()).trim();
+                    if (shopLocation.equalsIgnoreCase(selectedCity.trim())) {
+                        filteredShops.add(shop);
+                    }
+                }
+                if (filteredShops.isEmpty()) {
+                    safeToast("Aucune boutique trouvée à " + selectedCity);
+                } else {
+                    safeToast(filteredShops.size() + " boutique(s) à " + selectedCity);
+                }
+            } else {
+                filteredShops.addAll(allShops);
+                // ⭐ OPTIONNEL : Afficher le toast seulement la première fois
+                if (!shopsLoaded) {
+                    safeToast(allShops.size() + " boutique(s) chargée(s)");
+                }
+            }
+
+            shopAdapter.notifyDataSetChanged();
+            showLoading(false);
+            shopsLoaded = true;
+
+            if (favoritesLoaded) updateFavoriteStatusForShops();
+        });
+    }
+    private void showError(String message) {
+        if (isAdded()) {
+            requireActivity().runOnUiThread(() -> {
+                showLoading(false);
+                Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show();
             });
         }
     }
 
     private void loadFavorites() {
-        android.util.Log.d("SearchFragment", "Starting to load favorites...");
-        
-        // Check if user is authenticated
         if (!FirebaseManager.getInstance(requireActivity().getApplication()).isUserLoggedIn()) {
-            android.util.Log.d("SearchFragment", "User not authenticated - cannot load favorites");
             return;
         }
-        
+
+        favoritesLoaded = false;
         favoritesRepository.loadFavoriteShops();
         favoritesRepository.getFavoriteShops().observe(getViewLifecycleOwner(), favoriteShops -> {
-            android.util.Log.d("SearchFragment", "Favorites observer triggered with " + favoriteShops.size() + " shops");
             favoriteShopIds.clear();
-            for (ShopModel shop : favoriteShops) {
-                favoriteShopIds.add(shop.getShopId());
+            if (favoriteShops != null) {
+                for (ShopModel shop : favoriteShops) {
+                    if (shop.getShopId() != null) favoriteShopIds.add(shop.getShopId());
+                }
             }
-            // Debug logging
-            android.util.Log.d("SearchFragment", "Loaded " + favoriteShopIds.size() + " favorite shops: " + favoriteShopIds.toString());
-            // Update favorite status for all shops
-            updateFavoriteStatusForShops();
+            favoritesLoaded = true;
+            if (shopsLoaded) updateFavoriteStatusForShops();
         });
-        
-        // Also observe errors
+
         favoritesRepository.getErrorMessage().observe(getViewLifecycleOwner(), errorMessage -> {
-            if (errorMessage != null) {
+            if (errorMessage != null && !errorMessage.isEmpty()) {
                 android.util.Log.e("SearchFragment", "Favorites error: " + errorMessage);
             }
         });
     }
 
     private void updateFavoriteStatusForShops() {
-        android.util.Log.d("SearchFragment", "Updating favorite status for " + allShops.size() + " shops...");
         for (ShopModel shop : allShops) {
-            boolean isFavorite = favoriteShopIds.contains(shop.getShopId());
+            boolean isFavorite = shop.getShopId() != null && favoriteShopIds.contains(shop.getShopId());
             shop.setFavorite(isFavorite);
-            android.util.Log.d("SearchFragment", "Shop: " + shop.getName() + " -> Favorite: " + isFavorite + " (ID: " + shop.getShopId() + ")");
         }
-        
-        // Also update filtered shops
+
         for (ShopModel shop : filteredShops) {
-            boolean isFavorite = favoriteShopIds.contains(shop.getShopId());
+            boolean isFavorite = shop.getShopId() != null && favoriteShopIds.contains(shop.getShopId());
             shop.setFavorite(isFavorite);
-            android.util.Log.d("SearchFragment", "Filtered shop: " + shop.getName() + " -> Favorite: " + isFavorite);
         }
-        
-        shopAdapter.notifyDataSetChanged();
-        android.util.Log.d("SearchFragment", "Favorite status updated and adapter notified");
-        
-        // Verify the status after update
-        for (int i = 0; i < filteredShops.size(); i++) {
-            ShopModel shop = filteredShops.get(i);
-            android.util.Log.d("SearchFragment", "After notify - Shop " + i + ": " + shop.getName() + " -> Favorite: " + shop.isFavorite());
+
+        if (shopAdapter != null) {
+            shopAdapter.notifyDataSetChanged();
         }
     }
 
     private void showLoading(boolean show) {
-        progressBar.setVisibility(show ? View.VISIBLE : View.GONE);
-        recyclerViewShops.setVisibility(show ? View.GONE : View.VISIBLE);
+        if (isAdded()) {
+            progressBar.setVisibility(show ? View.VISIBLE : View.GONE);
+            recyclerViewShops.setVisibility(show ? View.GONE : View.VISIBLE);
+        }
     }
 
     @Override
     public void onFavoriteClick(ShopModel shop, int position) {
-        // Debug logging - check actual shop object
-        android.util.Log.d("SearchFragment", "Favorite clicked - Shop: " + shop.getName() + 
-                          ", Current favorite status: " + shop.isFavorite() + 
-                          ", Shop object hash: " + shop.hashCode());
-        
-        // Also check the adapter's version
-        ShopModel adapterShop = filteredShops.get(position);
-        android.util.Log.d("SearchFragment", "Adapter shop - Favorite: " + adapterShop.isFavorite() + 
-                          ", Hash: " + adapterShop.hashCode());
-        
-        // Toggle favorite status
+        if (shop == null) return;
+
+        if (position < 0 || position >= filteredShops.size()) {
+            android.util.Log.w("SearchFragment", "Position invalide dans onFavoriteClick: " + position);
+            return;
+        }
+
         boolean wasFavorite = shop.isFavorite();
         boolean newFavoriteState = !wasFavorite;
         shop.setFavorite(newFavoriteState);
-        
-        // Also update the adapter's list
+
+        ShopModel adapterShop = filteredShops.get(position);
         adapterShop.setFavorite(newFavoriteState);
-        
-        // Update UI immediately
-        shopAdapter.notifyItemChanged(position);
-        
-        // Update favorite status in Firebase using new repository
+
+        if (shopAdapter != null) shopAdapter.notifyItemChanged(position);
+
         favoritesRepository.toggleFavorite(shop);
-        
-        // Show success message
+
         if (newFavoriteState) {
-            Toast.makeText(getContext(), shop.getName() + " ajouté aux favoris", Toast.LENGTH_SHORT).show();
+            if (shop.getShopId() != null && !favoriteShopIds.contains(shop.getShopId())) {
+                favoriteShopIds.add(shop.getShopId());
+            }
         } else {
-            Toast.makeText(getContext(), shop.getName() + " retiré des favoris", Toast.LENGTH_SHORT).show();
+            if (shop.getShopId() != null) favoriteShopIds.remove(shop.getShopId());
         }
-        
+
+        safeToast(shop.getName() + (newFavoriteState ? " ajouté aux favoris" : " retiré des favoris"));
+
         android.util.Log.d("SearchFragment", "Favorite toggled - New status: " + newFavoriteState);
     }
 
     @Override
     public void onLikeClick(ShopModel shop, int position) {
-        // Update UI immediately for better responsiveness
-        boolean wasLiked = shop.isLiked();
-        boolean newLikedState = !wasLiked;
-        shop.setLiked(newLikedState);
-        shop.setLikesCount(wasLiked ? shop.getLikesCount() - 1 : shop.getLikesCount() + 1);
-        shopAdapter.notifyItemChanged(position);
-        
-        // Update like count in Firebase (not favorite)
-        shopService.updateShop(shop.getShopId(), shop)
-                .addOnSuccessListener(aVoid -> {
-                    // Already updated UI
-                    if (newLikedState) {
-                        Toast.makeText(getContext(), shop.getName() + " ajouté aux favoris", Toast.LENGTH_SHORT).show();
-                    } else {
-                        Toast.makeText(getContext(), shop.getName() + " retiré des favoris", Toast.LENGTH_SHORT).show();
+        if (shop == null) return;
+
+        final String currentUserId = FirebaseManager.getInstance(requireActivity().getApplication()).getCurrentUserId();
+        if (currentUserId == null) {
+            safeToast("Vous devez être connecté pour liker");
+            return;
+        }
+
+        final FirebaseFirestore db = FirebaseFirestore.getInstance();
+        db.collection("shops").document(shop.getShopId())
+                .get()
+                .addOnSuccessListener(documentSnapshot -> {
+                    if (!documentSnapshot.exists()) {
+                        safeToast("Boutique introuvable");
+                        return;
                     }
+
+                    List<String> likedUsersList = (List<String>) documentSnapshot.get("likedByUserIds");
+                    if (likedUsersList == null) likedUsersList = new ArrayList<>();
+                    final List<String> likedUsers = new ArrayList<>(likedUsersList);
+
+                    Object likesCountObj = documentSnapshot.get("likesCount");
+                    final int currentLikesCount = likesCountObj instanceof Number ? ((Number) likesCountObj).intValue() : 0;
+
+                    final boolean alreadyLiked = likedUsers.contains(currentUserId);
+
+                    final List<String> newLikedUsers = new ArrayList<>(likedUsers);
+                    final int newLikesCount;
+                    final boolean newLikedStatus;
+
+                    if (alreadyLiked) {
+                        newLikedUsers.remove(currentUserId);
+                        newLikesCount = Math.max(0, currentLikesCount - 1);
+                        newLikedStatus = false;
+                    } else {
+                        newLikedUsers.add(currentUserId);
+                        newLikesCount = currentLikesCount + 1;
+                        newLikedStatus = true;
+                    }
+
+                    shop.setLiked(newLikedStatus);
+                    shop.setLikesCount(newLikesCount);
+                    shop.setLikedByUserIds(new ArrayList<>(newLikedUsers));
+                    if (shopAdapter != null) shopAdapter.notifyItemChanged(position);
+
+                    db.collection("shops").document(shop.getShopId())
+                            .update(
+                                    "likedByUserIds", newLikedUsers,
+                                    "likesCount", newLikesCount
+                            )
+                            .addOnSuccessListener(aVoid -> {
+                                for (ShopModel s : allShops) {
+                                    if (s.getShopId().equals(shop.getShopId())) {
+                                        s.setLiked(newLikedStatus);
+                                        s.setLikesCount(newLikesCount);
+                                        s.setLikedByUserIds(new ArrayList<>(newLikedUsers));
+                                        break;
+                                    }
+                                }
+
+                                String message = alreadyLiked ?
+                                        "Like retiré (" + newLikesCount + " like" + (newLikesCount > 1 ? "s" : "") + ")" :
+                                        "Vous avez liké! (" + newLikesCount + " like" + (newLikesCount > 1 ? "s" : "") + ")";
+                                safeToast(message);
+                            })
+                            .addOnFailureListener(e -> {
+                                shop.setLiked(!newLikedStatus);
+                                shop.setLikesCount(currentLikesCount);
+                                shop.setLikedByUserIds(new ArrayList<>(likedUsers));
+                                if (shopAdapter != null) shopAdapter.notifyItemChanged(position);
+                                safeToast("Erreur lors de la mise à jour du like");
+                            });
                 })
                 .addOnFailureListener(e -> {
-                    // Revert UI changes if update fails
-                    shop.setLiked(wasLiked);
-                    shop.setLikesCount(wasLiked ? shop.getLikesCount() + 1 : shop.getLikesCount() - 1);
-                    shopAdapter.notifyItemChanged(position);
-                    Toast.makeText(getContext(), "Erreur lors de la mise à jour du favori", Toast.LENGTH_SHORT).show();
+                    safeToast("Erreur de connexion à la base de données");
                 });
     }
 
     @Override
     public void onShopClick(ShopModel shop, int position) {
-        Toast.makeText(getContext(), "Boutique sélectionnée : " + shop.getName(), Toast.LENGTH_SHORT).show();
+        if (isAdded()) {
+            Toast.makeText(requireContext(), "Boutique sélectionnée : " + safeString(shop.getName()), Toast.LENGTH_SHORT).show();
+        }
     }
 
-    // --- catégories et filtres (inchangés) ---
     private void setupCategoryListeners() {
-        if (catTapis != null) catTapis.setOnClickListener(v -> filterByCategory("TAPIS", catTapis));
-        if (catFood != null) catFood.setOnClickListener(v -> filterByCategory("FOOD", catFood));
-        if (catPotterie != null) catPotterie.setOnClickListener(v -> filterByCategory("POTTERIE", catPotterie));
-        if (catHerbs != null) catHerbs.setOnClickListener(v -> filterByCategory("HERBS", catHerbs));
-        if (catJwellery != null) catJwellery.setOnClickListener(v -> filterByCategory("JWELLERY", catJwellery));
-        if (catMetal != null) catMetal.setOnClickListener(v -> filterByCategory("METAL", catMetal));
-        if (catDraws != null) catDraws.setOnClickListener(v -> filterByCategory("DRAWS", catDraws));
-        if (catWood != null) catWood.setOnClickListener(v -> filterByCategory("WOOD", catWood));
+        if (catTapis != null) catTapis.setOnClickListener(v -> filterByCategory(getString(R.string.tapestry), catTapis));
+        if (catFood != null) catFood.setOnClickListener(v -> filterByCategory(getString(R.string.food), catFood));
+        if (catPotterie != null) catPotterie.setOnClickListener(v -> filterByCategory(getString(R.string.pottery), catPotterie));
+        if (catHerbs != null) catHerbs.setOnClickListener(v -> filterByCategory(getString(R.string.naturalProducts), catHerbs));
+        if (catJwellery != null) catJwellery.setOnClickListener(v -> filterByCategory(getString(R.string.jewellery), catJwellery));
+        if (catMetal != null) catMetal.setOnClickListener(v -> filterByCategory(getString(R.string.metal), catMetal));
+        if (catDraws != null) catDraws.setOnClickListener(v -> filterByCategory(getString(R.string.paintings), catDraws));
+        if (catWood != null) catWood.setOnClickListener(v -> filterByCategory(getString(R.string.woodwork), catWood));
     }
 
     private void filterByCategory(String category, LinearLayout categoryView) {
         if (categoryView == null) return;
+
         selectedCategory = category;
         filteredShops.clear();
+
         for (ShopModel shop : allShops) {
-            if (shop.getCategory().equalsIgnoreCase(category)) filteredShops.add(shop);
+            String shopCategory = safeString(shop.getCategory()).trim();
+            String targetCategory = category.trim();
+
+            if (shopCategory.equalsIgnoreCase(targetCategory)) {
+                filteredShops.add(shop);
+            }
         }
+
         shopAdapter.notifyDataSetChanged();
         highlightCategory(categoryView);
+
         if (filteredShops.isEmpty()) {
-            Toast.makeText(getContext(), "Aucune boutique dans cette catégorie", Toast.LENGTH_SHORT).show();
+            safeToast("Aucune boutique trouvée pour: " + category);
+            android.util.Log.d("SearchFragment", "Catégorie recherchée: '" + category + "'");
+            java.util.Set<String> availableCategories = new java.util.HashSet<>();
+            for (ShopModel shop : allShops) {
+                String cat = safeString(shop.getCategory());
+                if (!cat.isEmpty()) availableCategories.add(cat);
+            }
+            android.util.Log.d("SearchFragment", "Catégories disponibles dans la BD: " + availableCategories);
+        } else {
+            safeToast(filteredShops.size() + " boutique(s) - " + category);
         }
     }
 
@@ -354,8 +524,8 @@ public class SearchFragment extends Fragment implements ShopAdapter.OnShopClickL
         if (selectedCategoryView == null) return;
         resetCategoryHighlights();
         selectedCategoryView.setAlpha(1.0f);
-        selectedCategoryView.setScaleX(1.15f);
-        selectedCategoryView.setScaleY(1.15f);
+        selectedCategoryView.setScaleX(1.03f);
+        selectedCategoryView.setScaleY(1.03f);
     }
 
     private void resetCategoryHighlights() {
@@ -371,72 +541,428 @@ public class SearchFragment extends Fragment implements ShopAdapter.OnShopClickL
     }
 
     private void setupSearchListener() {
+        if (searchInput == null) return;
+
         searchInput.addTextChangedListener(new TextWatcher() {
             @Override
             public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+
             @Override
-            public void onTextChanged(CharSequence s, int start, int before, int count) { safeSearch(s.toString()); }
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+                String query = s.toString();
+
+                // Afficher les suggestions
+                if (query.length() >= 2) { // Au moins 2 caractères
+                    showSuggestions(query);
+                } else {
+                    suggestionsList.setVisibility(View.GONE);
+                }
+
+                // Rechercher avec délai
+                if (searchRunnable != null) {
+                    searchHandler.removeCallbacks(searchRunnable);
+                }
+                searchRunnable = () -> safeSearch(query);
+                searchHandler.postDelayed(searchRunnable, 300);
+            }
+
+            private void showSuggestions(String query) {
+                suggestions.clear();
+                String lowerQuery = query.toLowerCase().trim();
+
+                // Rechercher dans toutes les boutiques
+                for (ShopModel shop : allShops) {
+                    String name = safeString(shop.getName()).toLowerCase();
+                    String category = safeString(shop.getCategory()).toLowerCase();
+                    String location = safeString(shop.getLocation()).toLowerCase();
+
+                    // Ajouter le nom si correspond
+                    if (name.contains(lowerQuery) && !suggestions.contains(shop.getName())) {
+                        suggestions.add(shop.getName());
+                    }
+
+                    // Ajouter la catégorie si correspond
+                    if (category.contains(lowerQuery) && !suggestions.contains(shop.getCategory())) {
+                        suggestions.add(shop.getCategory());
+                    }
+
+                    // Ajouter la localisation si correspond
+                    if (location.contains(lowerQuery) && !suggestions.contains(shop.getLocation())) {
+                        suggestions.add(shop.getLocation());
+                    }
+
+                    // Limiter à 5-6 suggestions
+                    if (suggestions.size() >= 6) {
+                        break;
+                    }
+                }
+
+                // Afficher ou cacher la liste
+                if (suggestions.isEmpty()) {
+                    suggestionsList.setVisibility(View.GONE);
+                } else {
+                    suggestionsAdapter.notifyDataSetChanged();
+                    suggestionsList.setVisibility(View.VISIBLE);
+                }
+            }
+
+
             @Override
             public void afterTextChanged(Editable s) {}
+        });
+
+        // Cacher les suggestions quand on clique ailleurs
+        searchInput.setOnFocusChangeListener((v, hasFocus) -> {
+            if (!hasFocus) {
+                suggestionsList.setVisibility(View.GONE);
+            }
         });
     }
 
     private void safeSearch(String query) {
         try {
             filteredShops.clear();
-            if (query.isEmpty()) filteredShops.addAll(allShops);
-            else {
-                String lowerQuery = query.toLowerCase();
+
+            if (query == null || query.trim().isEmpty()) {
+                filteredShops.addAll(allShops);
+                hideNotFoundMessage(); // Cacher le message
+            } else {
+                String lowerQuery = query.toLowerCase().trim();
+                List<ShopWithScore> scoredShops = new ArrayList<>();
+
                 for (ShopModel shop : allShops) {
-                    if (shop.getName().toLowerCase().contains(lowerQuery) ||
-                            shop.getCategory().toLowerCase().contains(lowerQuery) ||
-                            shop.getLocation().toLowerCase().contains(lowerQuery)) {
-                        filteredShops.add(shop);
+                    if (matchShop(shop, lowerQuery)) {
+                        int score = calculateRelevanceScore(shop, lowerQuery);
+                        scoredShops.add(new ShopWithScore(shop, score));
                     }
                 }
+
+                Collections.sort(scoredShops, (s1, s2) ->
+                        Integer.compare(s2.score, s1.score)
+                );
+
+                for (ShopWithScore shopWithScore : scoredShops) {
+                    filteredShops.add(shopWithScore.shop);
+                }
+
+                // ⭐ VÉRIFIER SI AUCUN RÉSULTAT ⭐
+                if (filteredShops.isEmpty()) {
+                    showNotFoundMessage();
+                } else {
+                    hideNotFoundMessage();
+                }
             }
-            shopAdapter.notifyDataSetChanged();
+
+            if (shopAdapter != null) shopAdapter.notifyDataSetChanged();
+
         } catch (Exception e) {
-            Toast.makeText(getContext(), "Erreur lors de la recherche: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            safeToast("Erreur lors de la recherche: " + e.getMessage());
         }
     }
+    private void showNotFoundMessage() {
+        if (textViewNotFound != null) {
+            textViewNotFound.setVisibility(View.VISIBLE);
+            recyclerViewShops.setVisibility(View.GONE);
+        }
+    }
+
+    private void hideNotFoundMessage() {
+        if (textViewNotFound != null) {
+            textViewNotFound.setVisibility(View.GONE);
+            recyclerViewShops.setVisibility(View.VISIBLE);
+        }
+    }
+
 
     private void setupFilterListeners() {
         if (btnPromotions != null) btnPromotions.setOnClickListener(v -> filterByPromotions());
         if (btnTopRated != null) btnTopRated.setOnClickListener(v -> filterByTopSearched());
-        if (btnObjectType != null) btnObjectType.setOnClickListener(v -> resetAllFilters());
-        if (btnSortBy != null) btnSortBy.setOnClickListener(v -> sortByDateDescending());
+        if (btnSortBy != null) btnSortBy.setOnClickListener(v -> showSortDialog());
     }
 
     private void filterByPromotions() {
         filteredShops.clear();
-        for (ShopModel shop : allShops) if (shop.isHasPromotion()) filteredShops.add(shop);
-        shopAdapter.notifyDataSetChanged();
-        Toast.makeText(getContext(), filteredShops.size() + " boutique(s) en promotion", Toast.LENGTH_SHORT).show();
+
+        for (ShopModel shop : allShops) {
+            if (shop.isHasPromotion()) {
+                filteredShops.add(shop);
+            }
+        }
+
+        if (shopAdapter != null) shopAdapter.notifyDataSetChanged();
+
+        if (filteredShops.isEmpty()) {
+            safeToast("Aucune boutique en promotion actuellement");
+            android.util.Log.d("SearchFragment", "Aucune boutique avec hasPromotion=true trouvée");
+        } else {
+            safeToast(filteredShops.size() + " boutique(s) en promotion");
+            android.util.Log.d("SearchFragment", filteredShops.size() + " boutiques en promotion trouvées");
+        }
     }
 
     private void filterByTopSearched() {
         filteredShops.clear();
         filteredShops.addAll(allShops);
         Collections.sort(filteredShops, (s1, s2) -> Integer.compare(s2.getSearchCount(), s1.getSearchCount()));
-        if (filteredShops.size() > 10) filteredShops = filteredShops.subList(0, 10);
-        shopAdapter.notifyDataSetChanged();
-        Toast.makeText(getContext(), "Top " + filteredShops.size() + " boutiques les plus cherchées", Toast.LENGTH_SHORT).show();
+        if (filteredShops.size() > 10) {
+            List<ShopModel> top = new ArrayList<>(filteredShops.subList(0, 10));
+            filteredShops.clear();
+            filteredShops.addAll(top);
+        }
+        if (shopAdapter != null) shopAdapter.notifyDataSetChanged();
+        safeToast("Top " + filteredShops.size() + " boutiques les plus cherchées");
     }
 
-    private void sortByDateDescending() {
-        Collections.sort(filteredShops, (s1, s2) -> s2.getCreatedAt().compareTo(s1.getCreatedAt()));
-        shopAdapter.notifyDataSetChanged();
-        Toast.makeText(getContext(), "Trié par : Récent", Toast.LENGTH_SHORT).show();
+    private void filterByLivraison() {
+        filteredShops.clear();
+
+        for (ShopModel shop : allShops) {
+            if (shop.hasLivraison()) {
+                filteredShops.add(shop);
+            }
+        }
+
+        if (shopAdapter != null) shopAdapter.notifyDataSetChanged();
+
+        if (filteredShops.isEmpty()) {
+            safeToast("Aucune boutique avec livraison disponible");
+        } else {
+            safeToast(filteredShops.size() + " boutique(s) avec livraison");
+        }
     }
+
+    // Méthode appelée lors du clic sur le bouton "Sort"
+    private void showSortDialog() {
+        AlertDialog.Builder builder = new AlertDialog.Builder(requireContext());
+        builder.setTitle("Trier par date");
+
+        String[] options = {"recent", "ancien"};
+
+        builder.setItems(options, (dialog, which) -> {
+            if (which == 0) {
+                // Tri récent → ancien
+                sortByDateDescending();
+            } else {
+                // Tri ancien → récent
+                sortByDateAscending();
+            }
+        });
+
+        builder.setNegativeButton("Annuler", null);
+        builder.show();
+    }
+
+    // Tri du plus récent au plus ancien
+    private void sortByDateDescending() {
+        Collections.sort(filteredShops, (s1, s2) -> {
+            try {
+                // Récupérer les dates
+                String d1 = safeString(s1.getCreatedAt());
+                String d2 = safeString(s2.getCreatedAt());
+
+                // Si les dates sont vides, les mettre à la fin
+                if (d1.isEmpty()) return 1;
+                if (d2.isEmpty()) return -1;
+
+                // Parser les dates au format "dd/MM/yyyy HH:mm"
+                java.text.SimpleDateFormat sdf = new java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", java.util.Locale.getDefault());
+                java.util.Date date1 = sdf.parse(d1);
+                java.util.Date date2 = sdf.parse(d2);
+
+                // Comparer les dates (récent → ancien = date2 avant date1)
+                return date2.compareTo(date1);
+
+            } catch (Exception e) {
+                // En cas d'erreur de parsing, comparer comme des strings
+                android.util.Log.e("SortError", "Erreur tri date: " + e.getMessage());
+                String d1 = safeString(s1.getCreatedAt());
+                String d2 = safeString(s2.getCreatedAt());
+                return d2.compareTo(d1);
+            }
+        });
+
+        isSortedByRecent = true;
+
+        if (shopAdapter != null) {
+            shopAdapter.notifyDataSetChanged();
+        }
+        safeToast("Trié par : Récent → Ancien");
+    }
+
+
+  // Tri du plus ancien au plus récent (AMÉLIORÉ)
+    private void sortByDateAscending() {
+        Collections.sort(filteredShops, (s1, s2) -> {
+            try {
+                // Récupérer les dates
+                String d1 = safeString(s1.getCreatedAt());
+                String d2 = safeString(s2.getCreatedAt());
+
+                // Si les dates sont vides, les mettre à la fin
+                if (d1.isEmpty()) return 1;
+                if (d2.isEmpty()) return -1;
+
+                // Parser les dates au format "dd/MM/yyyy HH:mm"
+                java.text.SimpleDateFormat sdf = new java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", java.util.Locale.getDefault());
+                java.util.Date date1 = sdf.parse(d1);
+                java.util.Date date2 = sdf.parse(d2);
+
+                // Comparer les dates (ancien → récent = date1 avant date2)
+                return date1.compareTo(date2);
+
+            } catch (Exception e) {
+                // En cas d'erreur de parsing, comparer comme des strings
+                android.util.Log.e("SortError", "Erreur tri date: " + e.getMessage());
+                String d1 = safeString(s1.getCreatedAt());
+                String d2 = safeString(s2.getCreatedAt());
+                return d1.compareTo(d2);
+            }
+        });
+
+        isSortedByRecent = false;
+
+        if (shopAdapter != null) {
+            shopAdapter.notifyDataSetChanged();
+        }
+        safeToast("Trié par : Ancien → Récent");
+    }
+
+
 
     private void resetAllFilters() {
         resetCategoryHighlights();
         selectedCategory = "ALL";
         filteredShops.clear();
         filteredShops.addAll(allShops);
-        shopAdapter.notifyDataSetChanged();
+        if (shopAdapter != null) shopAdapter.notifyDataSetChanged();
         if (searchInput != null) searchInput.setText("");
-        Toast.makeText(getContext(), "Filtres réinitialisés", Toast.LENGTH_SHORT).show();
+        safeToast("Filtres réinitialisés");
+    }
+
+    // Méthode helper pour éviter les null
+    private String safeString(String str) {
+        return str != null ? str : "";
+    }
+
+    private void safeToast(String message) {
+        if (isAdded()) {
+            requireActivity().runOnUiThread(() -> Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show());
+        } else {
+            android.util.Log.d("SearchFragment", "Toast skipped (fragment not added): " + message);
+        }
+    }
+
+
+    private void setupSuggestions() {
+        // ⭐ AJOUTE CETTE VÉRIFICATION ⭐
+        if (suggestionsList == null) {
+            android.util.Log.e("SearchFragment", "suggestionsList est null ! Vérifie ton XML.");
+            return;
+        }
+
+        suggestionsAdapter = new ArrayAdapter<>(
+                requireContext(),
+                android.R.layout.simple_list_item_1,
+                suggestions
+        );
+        suggestionsList.setAdapter(suggestionsAdapter);
+
+        suggestionsList.setOnItemClickListener((parent, view, position, id) -> {
+            String selectedSuggestion = suggestions.get(position);
+            searchInput.setText(selectedSuggestion);
+            searchInput.setSelection(selectedSuggestion.length());
+            suggestionsList.setVisibility(View.GONE);
+            safeSearch(selectedSuggestion);
+        });
+    }
+
+
+    private boolean matchShop(ShopModel shop, String query) {
+        String name = safeString(shop.getName()).toLowerCase();
+        String category = safeString(shop.getCategory()).toLowerCase();
+        String location = safeString(shop.getLocation()).toLowerCase();
+        String address = safeString(shop.getAddress()).toLowerCase();
+
+        // Recherche exacte
+        if (name.contains(query) || category.contains(query) ||
+                location.contains(query) || address.contains(query)) {
+            return true;
+        }
+
+        // Recherche floue (tolérance aux fautes)
+        return fuzzyMatch(name, query);
+    }
+    private int calculateRelevanceScore(ShopModel shop, String query) {
+        int score = 0;
+        String name = safeString(shop.getName()).toLowerCase();
+        String category = safeString(shop.getCategory()).toLowerCase();
+        String location = safeString(shop.getLocation()).toLowerCase();
+
+        // Score plus élevé si le nom commence par la recherche
+        if (name.startsWith(query)) {
+            score += 100;
+        }
+        // Score si le nom contient la recherche
+        else if (name.contains(query)) {
+            score += 50;
+        }
+
+        // Score si la catégorie correspond
+        if (category.contains(query)) {
+            score += 30;
+        }
+
+        // Score si la localisation correspond
+        if (location.contains(query)) {
+            score += 20;
+        }
+
+        // Bonus pour les boutiques populaires
+        score += shop.getSearchCount() / 10;
+
+        // Bonus pour les boutiques avec promotion
+        if (shop.isHasPromotion()) {
+            score += 10;
+        }
+
+        return score;
+    }
+    private boolean fuzzyMatch(String text, String query) {
+        if (text.length() < query.length()) {
+            return false;
+        }
+
+        // Tolérance : 1 faute pour query < 5 caractères, 2 fautes sinon
+        int maxErrors = query.length() < 5 ? 1 : 2;
+
+        // Parcourir le texte avec une fenêtre glissante
+        for (int i = 0; i <= text.length() - query.length(); i++) {
+            int errors = 0;
+
+            for (int j = 0; j < query.length(); j++) {
+                if (text.charAt(i + j) != query.charAt(j)) {
+                    errors++;
+                    if (errors > maxErrors) {
+                        break;
+                    }
+                }
+            }
+
+            if (errors <= maxErrors) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+    // Classe helper pour trier par pertinence
+    private static class ShopWithScore {
+        ShopModel shop;
+        int score;
+
+        ShopWithScore(ShopModel shop, int score) {
+            this.shop = shop;
+            this.score = score;
+        }
     }
 }

@@ -116,4 +116,10 @@ public class FirebaseShopService {
                         "likesCount", likesCount,
                         "updatedAt", System.currentTimeMillis());
     }
+    public Task<QuerySnapshot> getShopsWithLivraison() {
+        return firestore.collection(SHOPS_COLLECTION)
+                .whereEqualTo("hasLivraison", true)
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .get();
+    }
 }

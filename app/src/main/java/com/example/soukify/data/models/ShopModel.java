@@ -1,7 +1,9 @@
 package com.example.soukify.data.models;
 
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -276,5 +278,47 @@ public class ShopModel {
     
     public void setSearchCount(int searchCount) {
         this.searchCount = searchCount;
+    }
+
+    private List<String> likedByUserIds = new ArrayList<>();
+
+    public List<String> getLikedByUserIds() {
+        return likedByUserIds;
+    }
+
+    public void setLikedByUserIds(List<String> likedByUserIds) {
+        this.likedByUserIds = likedByUserIds;
+    }
+    private boolean hasLivraison; // ou livraisonDisponible
+
+    // Getter
+    public boolean hasLivraison() {
+        return hasLivraison;
+    }
+
+    // Setter
+    public void setHasLivraison(boolean hasLivraison) {
+        this.hasLivraison = hasLivraison;
+    }
+
+    private String searchableText;
+    public String getSearchableText() {
+        return searchableText;
+    }
+
+    public void setSearchableText(String searchableText) {
+        this.searchableText = searchableText;
+    }
+
+    public void generateSearchableText() {
+        StringBuilder sb = new StringBuilder();
+
+        if (name != null) sb.append(name.toLowerCase()).append(" ");
+        if (category != null) sb.append(category.toLowerCase()).append(" ");
+        if (location != null) sb.append(location.toLowerCase()).append(" ");
+        if (address != null) sb.append(address.toLowerCase()).append(" ");
+        if (email != null) sb.append(email.toLowerCase()).append(" ");
+
+        this.searchableText = sb.toString().trim();
     }
 }

@@ -76,8 +76,10 @@
                 </LinearLayout>
             </RelativeLayout>
 
-            <!-- Barre de recherche -->
+            <!-- Dans ton LinearLayout qui contient le search_input, ajoute ceci APRÈS le Button : -->
+
             <LinearLayout
+                android:id="@+id/search_bar_container"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
@@ -86,7 +88,7 @@
                 android:paddingBottom="20dp"
                 android:gravity="center_vertical">
 
-                <EditText
+                <AutoCompleteTextView
                     android:id="@+id/search_input"
                     android:layout_width="0dp"
                     android:layout_height="40dp"
@@ -104,7 +106,9 @@
                     android:minHeight="0dp"
                     android:includeFontPadding="false"
                     android:inputType="text"
-                    android:layout_gravity="center_vertical"/>
+                    android:layout_gravity="center_vertical"
+                    android:completionThreshold="2"
+                    android:dropDownHeight="200dp"/>
 
                 <Button
                     android:id="@+id/btn_search"
@@ -118,6 +122,20 @@
                     android:textStyle="bold"
                     android:layout_marginStart="12dp"/>
             </LinearLayout>
+
+            <!-- ⭐ AJOUTE CETTE LISTVIEW ICI ⭐ -->
+            <ListView
+                android:id="@+id/suggestions_list"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="24dp"
+                android:layout_marginEnd="24dp"
+                android:background="@android:color/white"
+                android:elevation="4dp"
+                android:divider="@android:color/darker_gray"
+                android:dividerHeight="1dp"
+                android:visibility="gone"
+                android:maxHeight="200dp"/>
 
             <!-- Catégories circulaires -->
             <HorizontalScrollView
@@ -447,12 +465,12 @@
                     android:textColor="#FFFFFF"/>
 
                 <Button
-                    android:id="@+id/btn_object_type"
+                    android:id="@+id/btnLiv"
                     android:layout_width="0dp"
                     android:layout_height="44dp"
                     android:layout_weight="1"
                     android:layout_marginEnd="12dp"
-                    android:text="@string/Type"
+                    android:text="Liv"
                     android:textSize="14sp"
                     android:textAllCaps="false"
                     android:backgroundTint="#E85F4C"
@@ -481,6 +499,19 @@
                     android:backgroundTint="#E85F4C"
                     android:textColor="#FFFFFF"/>
             </LinearLayout>
+            <TextView
+                android:id="@+id/textView_not_found"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Élément introuvable"
+                android:textSize="18sp"
+                android:textColor="#E85F4C"
+                android:textStyle="bold"
+                android:gravity="center"
+                android:padding="32dp"
+                android:visibility="gone"
+                android:drawableTop="@android:drawable/ic_menu_search"
+                android:drawablePadding="16dp"/>
 
             <!-- RecyclerView pour les boutiques -->
             <androidx.recyclerview.widget.RecyclerView
