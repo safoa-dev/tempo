@@ -6,6 +6,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageButton;
 import android.widget.ImageView;
+import android.widget.RatingBar;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
@@ -16,17 +17,25 @@ import com.example.soukify.data.models.ShopModel;
 import com.bumptech.glide.Glide;
 
 import java.util.List;
+import java.util.Locale;
 
 public class ShopAdapter extends RecyclerView.Adapter<ShopAdapter.ShopViewHolder> {
 
     private Context context;
     private List<ShopModel> shopList;
     private OnShopClickListener listener;
+    private String currentUserId; // 🌟 AJOUTÉ : Pour stocker l'ID de l'utilisateur
 
     public ShopAdapter(Context context, List<ShopModel> shopList, OnShopClickListener listener) {
         this.context = context;
         this.shopList = shopList;
         this.listener = listener;
+        // 🌟 Récupérer l'ID de l'utilisateur connecté
+        try {
+            this.currentUserId = com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser().getUid();
+        } catch (Exception e) {
+            this.currentUserId = null;
+        }
     }
 
     @NonNull
@@ -46,9 +55,20 @@ public class ShopAdapter extends RecyclerView.Adapter<ShopAdapter.ShopViewHolder
         holder.locationText.setText(shop.getLocation() != null ? shop.getLocation() : "Localisation");
         holder.likesCount.setText(String.valueOf(shop.getLikesCount()));
 
-        // Rating et Reviews
-        holder.ratingText.setText("⭐ " + shop.getRating());
+        // 🌟 Rating et Reviews - MODIFIÉ
+        // Afficher la note MOYENNE pour l'information
+        holder.ratingText.setText(String.format(Locale.getDefault(), "%.1f", shop.getRating()));
         holder.reviewsText.setText("(" + shop.getReviews() + " avis)");
+
+        // 🌟 Dans le RatingBar, afficher la note de L'UTILISATEUR ACTUEL (pas la moyenne)
+        float userRating = 0f;
+        if (currentUserId != null && shop.getUserRatings() != null) {
+            Float rating = shop.getUserRatings().get(currentUserId);
+            if (rating != null) {
+                userRating = rating;
+            }
+        }
+        holder.ratingBar.setRating(userRating);
 
         // Contact Info
         holder.phoneText.setText("📞 " + (shop.getPhone() != null && !shop.getPhone().isEmpty() ? shop.getPhone() : "Non disponible"));
@@ -64,7 +84,7 @@ public class ShopAdapter extends RecyclerView.Adapter<ShopAdapter.ShopViewHolder
         // Image
         String imageUrl = shop.getImageUrl();
         android.util.Log.d("ShopAdapter", "Loading image for shop: " + shop.getName() + ", imageUrl: " + imageUrl);
-        
+
         if (imageUrl != null && !imageUrl.isEmpty()) {
             Glide.with(context)
                     .load(imageUrl)
@@ -86,11 +106,21 @@ public class ShopAdapter extends RecyclerView.Adapter<ShopAdapter.ShopViewHolder
         holder.itemView.setOnClickListener(v -> listener.onShopClick(shop, position));
 
         holder.favoriteButton.setOnClickListener(v -> {
-    // Notifier le listener pour mettre à jour la DB ou l'interface favoris
-    listener.onFavoriteClick(shop, position);
+            // Notifier le listener pour mettre à jour la DB ou l'interface favoris
+            listener.onFavoriteClick(shop, position);
         });
 
         holder.likeButton.setOnClickListener(v -> listener.onLikeClick(shop, position));
+
+        // 🌟 NOUVEAU : Listener pour le RatingBar
+        // On utilise un flag pour éviter les appels multiples lors du binding
+        holder.ratingBar.setOnRatingBarChangeListener(null); // Reset le listener
+        holder.ratingBar.setOnRatingBarChangeListener((ratingBar, rating, fromUser) -> {
+            if (fromUser && rating > 0) { // Seulement si c'est l'utilisateur qui a changé la note
+                android.util.Log.d("ShopAdapter", "User rated shop: " + shop.getName() + " with " + rating + " stars");
+                listener.onRatingChanged(shop, rating, holder.getAdapterPosition());
+            }
+        });
     }
 
     @Override
@@ -104,6 +134,7 @@ public class ShopAdapter extends RecyclerView.Adapter<ShopAdapter.ShopViewHolder
         TextView promotionBadge;
         ImageButton favoriteButton, likeButton;
         ImageView shopImage;
+        RatingBar ratingBar; // 🌟 NOUVEAU
 
         public ShopViewHolder(@NonNull View itemView) {
             super(itemView);
@@ -119,12 +150,14 @@ public class ShopAdapter extends RecyclerView.Adapter<ShopAdapter.ShopViewHolder
             favoriteButton = itemView.findViewById(R.id.btn_favorite);
             likeButton = itemView.findViewById(R.id.btn_like);
             shopImage = itemView.findViewById(R.id.shop_image);
+            ratingBar = itemView.findViewById(R.id.shop_rating_bar); // 🌟 NOUVEAU
         }
     }
 
     public interface OnShopClickListener {
         void onShopClick(ShopModel shop, int position);
-        void onFavoriteClick(ShopModel shop, int position); // appelé après modification favorite
+        void onFavoriteClick(ShopModel shop, int position);
         void onLikeClick(ShopModel shop, int position);
+        void onRatingChanged(ShopModel shop, float newRating, int position); // 🌟 Méthode pour gérer les évaluations
     }
 }

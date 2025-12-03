@@ -11,7 +11,9 @@ import com.google.firebase.firestore.DocumentSnapshot;
 import com.google.firebase.firestore.QueryDocumentSnapshot;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Shop Repository - Firebase implementation
@@ -26,59 +28,59 @@ public class ShopRepository {
     private final MutableLiveData<List<ShopModel>> favoriteShops = new MutableLiveData<>();
     private final MutableLiveData<String> errorMessage = new MutableLiveData<>();
     private final MutableLiveData<Boolean> isLoading = new MutableLiveData<>();
-    
+
     public ShopRepository(Application application) {
         FirebaseManager firebaseManager = FirebaseManager.getInstance(application);
         this.shopService = new FirebaseShopService(firebaseManager.getFirestore());
         this.storageService = new FirebaseStorageService(firebaseManager.getStorage());
     }
-    
+
     public LiveData<ShopModel> getCurrentShop() {
         return currentShop;
     }
-    
+
     public LiveData<List<ShopModel>> getUserShops() {
         return userShops;
     }
-    
+
     public LiveData<List<ShopModel>> getAllShops() {
         return allShops;
     }
-    
+
     public LiveData<List<ShopModel>> getFavoriteShops() {
         return favoriteShops;
     }
-    
+
     public LiveData<String> getErrorMessage() {
         return errorMessage;
     }
-    
+
     public LiveData<Boolean> getIsLoading() {
         return isLoading;
     }
-    
-    public void createShop(String name, String category, String phone, String email, 
-                          String address, String location, String imageUrl, String regionId, String cityId) {
+
+    public void createShop(String name, String category, String phone, String email,
+                           String address, String location, String imageUrl, String regionId, String cityId) {
         isLoading.setValue(true);
         errorMessage.setValue(null);
-        
+
         String userId = FirebaseManager.getInstance(null).getCurrentUserId();
         if (userId == null) {
             errorMessage.setValue("User not logged in");
             isLoading.setValue(false);
             return;
         }
-        
+
         // Create shop with a generated ID first
         String shopId = java.util.UUID.randomUUID().toString();
         ShopModel shop = new ShopModel(shopId, userId, name, category, phone, email, address, location, imageUrl, regionId, cityId);
-        
+
         shopService.createShop(shop)
                 .addOnSuccessListener(documentReference -> {
                     // Update with the actual Firestore document ID
                     String actualShopId = documentReference.getId();
                     shop.setShopId(actualShopId);
-                    
+
                     // Also update the document in Firestore with the correct ID
                     shopService.updateShop(actualShopId, shop)
                             .addOnSuccessListener(updateResult -> {
@@ -98,11 +100,11 @@ public class ShopRepository {
                     isLoading.postValue(false);
                 });
     }
-    
+
     public void updateShop(ShopModel shop) {
         isLoading.setValue(true);
         errorMessage.setValue(null);
-        
+
         shopService.updateShop(shop.getShopId(), shop)
                 .addOnSuccessListener(aVoid -> {
                     currentShop.postValue(shop);
@@ -114,11 +116,11 @@ public class ShopRepository {
                     isLoading.postValue(false);
                 });
     }
-    
+
     public void deleteShop(String shopId) {
         isLoading.setValue(true);
         errorMessage.setValue(null);
-        
+
         shopService.deleteShop(shopId)
                 .addOnSuccessListener(aVoid -> {
                     currentShop.postValue(null);
@@ -130,18 +132,18 @@ public class ShopRepository {
                     isLoading.postValue(false);
                 });
     }
-    
+
     public void loadUserShops() {
         isLoading.setValue(true);
         errorMessage.setValue(null);
-        
+
         String userId = FirebaseManager.getInstance(null).getCurrentUserId();
         if (userId == null) {
             errorMessage.setValue("User not logged in");
             isLoading.setValue(false);
             return;
         }
-        
+
         shopService.getShopsByUser(userId).get()
                 .addOnSuccessListener(querySnapshot -> {
                     List<ShopModel> shops = new ArrayList<>();
@@ -150,7 +152,7 @@ public class ShopRepository {
                         shops.add(shop);
                     }
                     userShops.postValue(shops);
-                    
+
                     // Set current shop if not already set and list is not empty
                     if (currentShop.getValue() == null && !shops.isEmpty()) {
                         currentShop.postValue(shops.get(0));
@@ -162,11 +164,11 @@ public class ShopRepository {
                     isLoading.postValue(false);
                 });
     }
-    
+
     public void loadAllShops() {
         isLoading.setValue(true);
         errorMessage.setValue(null);
-        
+
         shopService.getAllShops().get()
                 .addOnSuccessListener(querySnapshot -> {
                     List<ShopModel> shops = new ArrayList<>();
@@ -182,11 +184,11 @@ public class ShopRepository {
                     isLoading.postValue(false);
                 });
     }
-    
+
     public void searchShops(String query) {
         isLoading.setValue(true);
         errorMessage.setValue(null);
-        
+
         shopService.searchShops(query).get()
                 .addOnSuccessListener(querySnapshot -> {
                     List<ShopModel> shops = new ArrayList<>();
@@ -202,11 +204,11 @@ public class ShopRepository {
                     isLoading.postValue(false);
                 });
     }
-    
+
     public void getShopsByCategory(String category) {
         isLoading.setValue(true);
         errorMessage.setValue(null);
-        
+
         shopService.getShopsByCategory(category).get()
                 .addOnSuccessListener(querySnapshot -> {
                     List<ShopModel> shops = new ArrayList<>();
@@ -222,37 +224,38 @@ public class ShopRepository {
                     isLoading.postValue(false);
                 });
     }
-    
+
     public void toggleLike(String shopId, boolean isLiked, int likesCount) {
         shopService.toggleLike(shopId, isLiked, likesCount)
                 .addOnFailureListener(e -> {
                     errorMessage.postValue("Failed to toggle like: " + e.getMessage());
                 });
     }
-    
+
     public void incrementShopLikes(String shopId) {
         shopService.incrementShopLikes(shopId)
                 .addOnFailureListener(e -> {
                     errorMessage.postValue("Failed to increment likes: " + e.getMessage());
                 });
     }
-    
+
     public void incrementShopViews(String shopId) {
         shopService.incrementShopViews(shopId)
                 .addOnFailureListener(e -> {
                     // Silently fail for view count to not disrupt user experience
                 });
     }
-    
+
     public void setCurrentShop(ShopModel shop) {
         currentShop.setValue(shop);
     }
-    
-    // Helper method to handle both old (Long) and new (String) createdAt formats
+
+    // 🌟 MODIFIÉ : Helper method to handle both old (Long) and new (String) createdAt formats
+    // ET charge maintenant les données de rating !
     private ShopModel deserializeShop(QueryDocumentSnapshot document) {
         ShopModel shop = new ShopModel();
         shop.setShopId(document.getId());
-        
+
         // Set basic fields
         if (document.contains("name")) {
             shop.setName(document.getString("name"));
@@ -284,7 +287,45 @@ public class ShopRepository {
         if (document.contains("cityId")) {
             shop.setCityId(document.getString("cityId"));
         }
-        
+
+        // 🌟 NOUVEAU : Charger les données de rating
+        if (document.contains("rating")) {
+            Object ratingValue = document.get("rating");
+            if (ratingValue instanceof Double) {
+                shop.setRating((Double) ratingValue);
+            } else if (ratingValue instanceof Long) {
+                shop.setRating(((Long) ratingValue).doubleValue());
+            }
+        }
+
+        if (document.contains("reviews")) {
+            Object reviewsValue = document.get("reviews");
+            if (reviewsValue instanceof Long) {
+                shop.setReviews(((Long) reviewsValue).intValue());
+            } else if (reviewsValue instanceof Integer) {
+                shop.setReviews((Integer) reviewsValue);
+            }
+        }
+
+        // 🌟 CRITIQUE : Charger la Map des évaluations par utilisateur
+        if (document.contains("userRatings")) {
+            Map<String, Object> userRatingsObj = (Map<String, Object>) document.get("userRatings");
+            if (userRatingsObj != null) {
+                Map<String, Float> userRatings = new HashMap<>();
+                for (Map.Entry<String, Object> entry : userRatingsObj.entrySet()) {
+                    Object value = entry.getValue();
+                    if (value instanceof Double) {
+                        userRatings.put(entry.getKey(), ((Double) value).floatValue());
+                    } else if (value instanceof Long) {
+                        userRatings.put(entry.getKey(), ((Long) value).floatValue());
+                    } else if (value instanceof Float) {
+                        userRatings.put(entry.getKey(), (Float) value);
+                    }
+                }
+                shop.setUserRatings(userRatings);
+            }
+        }
+
         // Handle createdAt - convert Long to String if needed
         if (document.contains("createdAt")) {
             Object createdAtValue = document.get("createdAt");
@@ -298,15 +339,15 @@ public class ShopRepository {
                 shop.setCreatedAt((String) createdAtValue);
             }
         }
-        
+
         return shop;
     }
-    
-    // Helper method for DocumentSnapshot (single document)
+
+    // 🌟 MODIFIÉ : Helper method for DocumentSnapshot (single document)
     private ShopModel deserializeShop(DocumentSnapshot document) {
         ShopModel shop = new ShopModel();
         shop.setShopId(document.getId());
-        
+
         // Set basic fields
         if (document.contains("name")) {
             shop.setName(document.getString("name"));
@@ -338,7 +379,45 @@ public class ShopRepository {
         if (document.contains("cityId")) {
             shop.setCityId(document.getString("cityId"));
         }
-        
+
+        // 🌟 NOUVEAU : Charger les données de rating
+        if (document.contains("rating")) {
+            Object ratingValue = document.get("rating");
+            if (ratingValue instanceof Double) {
+                shop.setRating((Double) ratingValue);
+            } else if (ratingValue instanceof Long) {
+                shop.setRating(((Long) ratingValue).doubleValue());
+            }
+        }
+
+        if (document.contains("reviews")) {
+            Object reviewsValue = document.get("reviews");
+            if (reviewsValue instanceof Long) {
+                shop.setReviews(((Long) reviewsValue).intValue());
+            } else if (reviewsValue instanceof Integer) {
+                shop.setReviews((Integer) reviewsValue);
+            }
+        }
+
+        // 🌟 CRITIQUE : Charger la Map des évaluations par utilisateur
+        if (document.contains("userRatings")) {
+            Map<String, Object> userRatingsObj = (Map<String, Object>) document.get("userRatings");
+            if (userRatingsObj != null) {
+                Map<String, Float> userRatings = new HashMap<>();
+                for (Map.Entry<String, Object> entry : userRatingsObj.entrySet()) {
+                    Object value = entry.getValue();
+                    if (value instanceof Double) {
+                        userRatings.put(entry.getKey(), ((Double) value).floatValue());
+                    } else if (value instanceof Long) {
+                        userRatings.put(entry.getKey(), ((Long) value).floatValue());
+                    } else if (value instanceof Float) {
+                        userRatings.put(entry.getKey(), (Float) value);
+                    }
+                }
+                shop.setUserRatings(userRatings);
+            }
+        }
+
         // Handle createdAt - convert Long to String if needed
         if (document.contains("createdAt")) {
             Object createdAtValue = document.get("createdAt");
@@ -352,7 +431,7 @@ public class ShopRepository {
                 shop.setCreatedAt((String) createdAtValue);
             }
         }
-        
+
         return shop;
     }
 }

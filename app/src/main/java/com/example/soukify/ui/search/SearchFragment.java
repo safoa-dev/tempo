@@ -29,12 +29,14 @@ import com.example.soukify.data.remote.FirebaseManager;
 import com.example.soukify.data.remote.firebase.FirebaseShopService;
 import com.example.soukify.data.repositories.FavoritesRepository;
 import com.example.soukify.data.models.ShopModel;
+import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.firestore.FirebaseFirestore;
 import com.google.firebase.firestore.QueryDocumentSnapshot;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 public class SearchFragment extends Fragment implements ShopAdapter.OnShopClickListener {
 
@@ -111,7 +113,6 @@ public class SearchFragment extends Fragment implements ShopAdapter.OnShopClickL
         progressBar = view.findViewById(R.id.progress_bar);
         textViewVille = view.findViewById(R.id.textView_ville);
 
-        // ⭐ AJOUTE CETTE LIGNE ⭐
         suggestionsList = view.findViewById(R.id.suggestions_list);
         textViewNotFound = view.findViewById(R.id.textView_not_found);
 
@@ -168,8 +169,6 @@ public class SearchFragment extends Fragment implements ShopAdapter.OnShopClickL
     private void loadShopsFromFirebase() {
         showLoading(true);
         shopsLoaded = false;
-
-        // ⭐ CHANGEMENT PRINCIPAL : .get() devient .addSnapshotListener() ⭐
         shopService.getAllShops().addSnapshotListener((querySnapshot, error) -> {
             // Gérer les erreurs
             if (error != null) {
@@ -270,6 +269,43 @@ public class SearchFragment extends Fragment implements ShopAdapter.OnShopClickL
                     if (v instanceof Boolean) shop.setHasPromotion((Boolean) v);
                 }
 
+                // 🌟 NOUVEAU : Charger les données de rating
+                if (document.contains("rating")) {
+                    Object ratingValue = document.get("rating");
+                    if (ratingValue instanceof Double) {
+                        shop.setRating((Double) ratingValue);
+                    } else if (ratingValue instanceof Long) {
+                        shop.setRating(((Long) ratingValue).doubleValue());
+                    }
+                }
+
+                if (document.contains("reviews")) {
+                    Object reviewsValue = document.get("reviews");
+                    if (reviewsValue instanceof Long) {
+                        shop.setReviews(((Long) reviewsValue).intValue());
+                    } else if (reviewsValue instanceof Integer) {
+                        shop.setReviews((Integer) reviewsValue);
+                    }
+                }
+
+// 🌟 CRITIQUE : Charger la Map des évaluations par utilisateur
+                if (document.contains("userRatings")) {
+                    Map<String, Object> userRatingsObj = (Map<String, Object>) document.get("userRatings");
+                    if (userRatingsObj != null) {
+                        Map<String, Float> userRatings = new java.util.HashMap<>();
+                        for (Map.Entry<String, Object> entry : userRatingsObj.entrySet()) {
+                            Object value = entry.getValue();
+                            if (value instanceof Double) {
+                                userRatings.put(entry.getKey(), ((Double) value).floatValue());
+                            } else if (value instanceof Long) {
+                                userRatings.put(entry.getKey(), ((Long) value).floatValue());
+                            } else if (value instanceof Float) {
+                                userRatings.put(entry.getKey(), (Float) value);
+                            }
+                        }
+                        shop.setUserRatings(userRatings);
+                    }
+                }
                 allShops.add(shop);
             }
 
@@ -287,7 +323,6 @@ public class SearchFragment extends Fragment implements ShopAdapter.OnShopClickL
                 }
             } else {
                 filteredShops.addAll(allShops);
-                // ⭐ OPTIONNEL : Afficher le toast seulement la première fois
                 if (!shopsLoaded) {
                     safeToast(allShops.size() + " boutique(s) chargée(s)");
                 }
@@ -645,7 +680,6 @@ public class SearchFragment extends Fragment implements ShopAdapter.OnShopClickL
                     filteredShops.add(shopWithScore.shop);
                 }
 
-                // ⭐ VÉRIFIER SI AUCUN RÉSULTAT ⭐
                 if (filteredShops.isEmpty()) {
                     showNotFoundMessage();
                 } else {
@@ -673,6 +707,77 @@ public class SearchFragment extends Fragment implements ShopAdapter.OnShopClickL
         }
     }
 
+
+    @Override
+    public void onRatingChanged(ShopModel shop, float newRating, int position) {
+        // Vérifier que l'utilisateur est connecté
+        if (FirebaseAuth.getInstance().getCurrentUser() == null) {
+            Toast.makeText(getContext(), "Vous devez être connecté pour évaluer", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        String currentUserId = FirebaseAuth.getInstance().getCurrentUser().getUid();
+
+        // Log pour déboguer
+        android.util.Log.d("RatingDebug", "Shop ID: " + shop.getShopId());
+        android.util.Log.d("RatingDebug", "User ID: " + currentUserId);
+        android.util.Log.d("RatingDebug", "New Rating: " + newRating);
+
+        // 🌟 IMPORTANT : Récupérer ou créer la Map
+        Map<String, Float> userRatings = shop.getUserRatings();
+        if (userRatings == null) {
+            userRatings = new java.util.HashMap<>();
+            shop.setUserRatings(userRatings);
+        }
+
+        // Mettre à jour la note de l'utilisateur
+        userRatings.put(currentUserId, newRating);
+
+        // Recalculer la moyenne
+        shop.calculateAverageRating();
+
+        android.util.Log.d("RatingDebug", "Average Rating: " + shop.getRating());
+        android.util.Log.d("RatingDebug", "Total Reviews: " + shop.getReviews());
+        android.util.Log.d("RatingDebug", "UserRatings Map: " + userRatings.toString());
+
+        // 🌟 SOLUTION : Créer une copie finale pour utiliser dans le lambda
+        final Map<String, Float> finalUserRatings = new java.util.HashMap<>(userRatings);
+
+        // 🌟 CRITIQUE : Préparer les données pour Firebase
+        Map<String, Object> updates = new java.util.HashMap<>();
+        updates.put("userRatings", finalUserRatings);  // Utiliser la copie finale
+        updates.put("rating", shop.getRating());
+        updates.put("reviews", shop.getReviews());
+
+        // Mettre à jour Firebase
+        FirebaseFirestore.getInstance()
+                .collection("shops")
+                .document(shop.getShopId())
+                .update(updates)
+                .addOnSuccessListener(aVoid -> {
+                    android.util.Log.d("RatingDebug", "✅ Firebase mise à jour avec succès!");
+                    Toast.makeText(getContext(), "Évaluation enregistrée : " + newRating + "⭐", Toast.LENGTH_SHORT).show();
+
+                    // Mettre à jour aussi dans la liste allShops
+                    for (ShopModel s : allShops) {
+                        if (s.getShopId().equals(shop.getShopId())) {
+                            s.setUserRatings(new java.util.HashMap<>(finalUserRatings));
+                            s.setRating(shop.getRating());
+                            s.setReviews(shop.getReviews());
+                            break;
+                        }
+                    }
+
+                    // Rafraîchir l'adapter
+                    if (shopAdapter != null) {
+                        shopAdapter.notifyItemChanged(position);
+                    }
+                })
+                .addOnFailureListener(e -> {
+                    android.util.Log.e("RatingDebug", "❌ Erreur Firebase: " + e.getMessage());
+                    Toast.makeText(getContext(), "Erreur : " + e.getMessage(), Toast.LENGTH_LONG).show();
+                });
+    }
 
     private void setupFilterListeners() {
         if (btnPromotions != null) btnPromotions.setOnClickListener(v -> filterByPromotions());
@@ -854,7 +959,6 @@ public class SearchFragment extends Fragment implements ShopAdapter.OnShopClickL
 
 
     private void setupSuggestions() {
-        // ⭐ AJOUTE CETTE VÉRIFICATION ⭐
         if (suggestionsList == null) {
             android.util.Log.e("SearchFragment", "suggestionsList est null ! Vérifie ton XML.");
             return;

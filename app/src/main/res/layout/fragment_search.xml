@@ -36,7 +36,7 @@
                     android:text="@string/pageTitle"
                     android:textStyle="bold"
                     android:textSize="40sp"
-                    android:textColor="?android:attr/textColorPrimary"
+                    android:textColor="#E85F4C"
                     android:fontFamily="serif"
                     android:letterSpacing="-0.02"/>
 
@@ -71,7 +71,7 @@
                         android:layout_height="wrap_content"
                         android:text="@string/location"
                         android:textSize="15sp"
-                        android:textColor="?android:attr/textColorPrimary"
+                        android:textColor="#E85F4C"
                         android:textStyle="bold"/>
                 </LinearLayout>
             </RelativeLayout>
@@ -182,7 +182,7 @@
                             android:layout_height="wrap_content"
                             android:text="@string/tapestry"
                             android:textSize="13sp"
-                            android:textColor="?android:attr/textColorPrimary"
+                            android:textColor="#E85F4C"
                             android:paddingBottom="6dp"/>
                     </LinearLayout>
 
@@ -218,7 +218,7 @@
                             android:layout_height="wrap_content"
                             android:text="@string/food"
                             android:textSize="13sp"
-                            android:textColor="?android:attr/textColorPrimary"
+                            android:textColor="#E85F4C"
                             android:paddingBottom="6dp"/>
                     </LinearLayout>
 
@@ -254,7 +254,7 @@
                             android:layout_height="wrap_content"
                             android:text="@string/pottery"
                             android:textSize="13sp"
-                            android:textColor="?android:attr/textColorPrimary"
+                            android:textColor="#E85F4C"
                             android:paddingBottom="6dp"/>
                     </LinearLayout>
 
@@ -290,7 +290,7 @@
                             android:layout_height="wrap_content"
                             android:text="@string/naturalProducts"
                             android:textSize="13sp"
-                            android:textColor="?android:attr/textColorPrimary"
+                            android:textColor="#E85F4C"
                             android:paddingBottom="6dp"/>
                     </LinearLayout>
 
@@ -326,7 +326,7 @@
                             android:layout_height="wrap_content"
                             android:text="@string/jewellery"
                             android:textSize="13sp"
-                            android:textColor="?android:attr/textColorPrimary"
+                            android:textColor="#E85F4C"
                             android:paddingBottom="6dp"/>
                     </LinearLayout>
 
@@ -362,7 +362,7 @@
                             android:layout_height="wrap_content"
                             android:text="@string/metal"
                             android:textSize="13sp"
-                            android:textColor="?android:attr/textColorPrimary"
+                            android:textColor="#E85F4C"
                             android:paddingBottom="6dp"/>
                     </LinearLayout>
 
@@ -398,7 +398,7 @@
                             android:layout_height="wrap_content"
                             android:text="@string/paintings"
                             android:textSize="13sp"
-                            android:textColor="?android:attr/textColorPrimary"
+                            android:textColor="#E85F4C"
                             android:paddingBottom="6dp"/>
                     </LinearLayout>
 
@@ -433,7 +433,7 @@
                             android:layout_height="wrap_content"
                             android:text="@string/woodwork"
                             android:textSize="13sp"
-                            android:textColor="?android:attr/textColorPrimary"
+                            android:textColor="#E85F4C"
                             android:paddingBottom="6dp"/>
                     </LinearLayout>
 

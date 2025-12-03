@@ -105,30 +105,49 @@
             android:padding="12dp"
             android:background="#FFFFFF">
 
-            <!-- Rating et Reviews -->
+            <!-- 🌟 Rating et Reviews - MODIFIÉ -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
+                android:gravity="center_vertical"
                 android:paddingBottom="4dp">
 
+                <!-- 🌟 NOUVEAU : RatingBar cliquable -->
+                <RatingBar
+                    android:id="@+id/shop_rating_bar"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:numStars="5"
+                    android:stepSize="1.0"
+                    android:rating="0"
+                    android:isIndicator="false"
+                    android:progressTint="#FF6B35"
+                    android:progressBackgroundTint="#CCCCCC"
+                    android:secondaryProgressTint="#FF6B35"
+                    style="?android:attr/ratingBarStyleSmall"
+                    android:scaleX="1.2"
+                    android:scaleY="1.2"
+                    android:layout_marginEnd="8dp" />
+
+                <!-- 🌟 TextView pour afficher la note moyenne -->
                 <TextView
                     android:id="@+id/shop_rating"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="@string/rating_placeholder"
-                    android:textSize="12sp"
+                    android:text="0.0"
+                    android:textSize="13sp"
                     android:textColor="#FF6B35"
-                    android:textStyle="bold" />
+                    android:textStyle="bold"
+                    android:layout_marginEnd="4dp" />
 
                 <TextView
                     android:id="@+id/shop_reviews"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="@string/reviews_placeholder"
+                    android:text="(0 avis)"
                     android:textSize="12sp"
-                    android:textColor="#666666"
-                    android:layout_marginStart="8dp" />
+                    android:textColor="#666666" />
 
                 <!-- Promotion Badge -->
                 <TextView
@@ -176,7 +195,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text=" +212 600-000-000"
+                    android:text="📞 +212 600-000-000"
                     android:textSize="11sp"
                     android:textColor="#888888"
                     android:maxLines="1"
@@ -187,7 +206,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text=" email@shop.com"
+                    android:text="✉️ email@shop.com"
                     android:textSize="11sp"
                     android:textColor="#888888"
                     android:maxLines="1"
