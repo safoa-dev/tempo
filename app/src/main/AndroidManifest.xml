@@ -17,6 +17,8 @@
         <activity
             android:name=".ui.home.HomeActivity"
             android:exported="false" />
+        <activity android:name=".ui.chat.ChatActivity" />
+
         <activity
             android:name=".ui.test.TestActivity"
             android:exported="false" />

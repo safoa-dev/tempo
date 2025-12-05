@@ -1,6 +1,7 @@
 package com.example.soukify.ui.search;
 
 import android.app.AlertDialog;
+import android.content.Intent;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -29,6 +30,7 @@ import com.example.soukify.data.remote.FirebaseManager;
 import com.example.soukify.data.remote.firebase.FirebaseShopService;
 import com.example.soukify.data.repositories.FavoritesRepository;
 import com.example.soukify.data.models.ShopModel;
+import com.example.soukify.ui.chat.ChatActivity;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.firestore.FirebaseFirestore;
 import com.google.firebase.firestore.QueryDocumentSnapshot;
@@ -425,6 +427,18 @@ public class SearchFragment extends Fragment implements ShopAdapter.OnShopClickL
         android.util.Log.d("SearchFragment", "Favorite toggled - New status: " + newFavoriteState);
     }
 
+    // 🌟 Méthode obligatoire pour le bouton chat
+    @Override
+    public void onChatClick(ShopModel shop, int position) {
+        if (getContext() != null && shop != null) {
+            Intent intent = new Intent(getContext(), ChatActivity.class);
+            intent.putExtra("shopId", shop.getShopId());
+            intent.putExtra("shopName", shop.getName());
+            startActivity(intent);
+        }
+    }
+
+
     @Override
     public void onLikeClick(ShopModel shop, int position) {
         if (shop == null) return;
@@ -707,6 +721,15 @@ public class SearchFragment extends Fragment implements ShopAdapter.OnShopClickL
         }
     }
 
+    @Override
+    public void onShareClick(ShopModel shop, int position) {
+        // Exemple : partager le nom et la localisation de la boutique
+        Intent shareIntent = new Intent(Intent.ACTION_SEND);
+        shareIntent.setType("text/plain");
+        String shareText = "Regarde cette boutique : " + shop.getName() + " - " + shop.getLocation();
+        shareIntent.putExtra(Intent.EXTRA_TEXT, shareText);
+        startActivity(Intent.createChooser(shareIntent, "Partager via"));
+    }
 
     @Override
     public void onRatingChanged(ShopModel shop, float newRating, int position) {

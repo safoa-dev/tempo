@@ -1,5 +1,6 @@
 package com.example.soukify.ui.favorites;
 
+import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.os.Bundle;
@@ -18,6 +19,7 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.example.soukify.R;
+import com.example.soukify.ui.chat.ChatActivity;
 import com.example.soukify.ui.search.ShopAdapter;
 import com.example.soukify.data.repositories.FavoritesRepository;
 import com.example.soukify.data.models.ShopModel;
@@ -227,6 +229,16 @@ public class FavoritesFragment extends Fragment implements ShopAdapter.OnShopCli
     }
 
     @Override
+    public void onShareClick(ShopModel shop, int position) {
+        // Ici tu peux ajouter le code pour partager la boutique, par exemple :
+        Intent shareIntent = new Intent(Intent.ACTION_SEND);
+        shareIntent.setType("text/plain");
+        String shareText = "Regarde cette boutique : " + shop.getName() + " - " + shop.getLocation();
+        shareIntent.putExtra(Intent.EXTRA_TEXT, shareText);
+        startActivity(Intent.createChooser(shareIntent, "Partager via"));
+    }
+
+    @Override
     public void onResume() {
         super.onResume();
         if (showingBoutiques) {
@@ -356,6 +368,17 @@ public class FavoritesFragment extends Fragment implements ShopAdapter.OnShopCli
             Toast.makeText(getContext(), "Sélectionné: " + shopModel.getName(), Toast.LENGTH_SHORT).show();
         }
     }
+    // 🌟 Nouvelle méthode pour ouvrir le chat
+    @Override
+    public void onChatClick(ShopModel shop, int position) {
+        if (getContext() != null && shop != null) {
+            Intent intent = new Intent(getContext(), ChatActivity.class);
+            intent.putExtra("shopId", shop.getShopId());
+            intent.putExtra("shopName", shop.getName());
+            startActivity(intent);
+        }
+    }
+
 
     private void showLoading(boolean show) {
         try {

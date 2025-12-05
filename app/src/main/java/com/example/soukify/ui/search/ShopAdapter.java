@@ -24,13 +24,12 @@ public class ShopAdapter extends RecyclerView.Adapter<ShopAdapter.ShopViewHolder
     private Context context;
     private List<ShopModel> shopList;
     private OnShopClickListener listener;
-    private String currentUserId; // 🌟 AJOUTÉ : Pour stocker l'ID de l'utilisateur
+    private String currentUserId;
 
     public ShopAdapter(Context context, List<ShopModel> shopList, OnShopClickListener listener) {
         this.context = context;
         this.shopList = shopList;
         this.listener = listener;
-        // 🌟 Récupérer l'ID de l'utilisateur connecté
         try {
             this.currentUserId = com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser().getUid();
         } catch (Exception e) {
@@ -55,12 +54,11 @@ public class ShopAdapter extends RecyclerView.Adapter<ShopAdapter.ShopViewHolder
         holder.locationText.setText(shop.getLocation() != null ? shop.getLocation() : "Localisation");
         holder.likesCount.setText(String.valueOf(shop.getLikesCount()));
 
-        // 🌟 Rating et Reviews - MODIFIÉ
-        // Afficher la note MOYENNE pour l'information
+        // Rating et Reviews
         holder.ratingText.setText(String.format(Locale.getDefault(), "%.1f", shop.getRating()));
         holder.reviewsText.setText("(" + shop.getReviews() + " avis)");
 
-        // 🌟 Dans le RatingBar, afficher la note de L'UTILISATEUR ACTUEL (pas la moyenne)
+        // Rating de l'utilisateur actuel
         float userRating = 0f;
         if (currentUserId != null && shop.getUserRatings() != null) {
             Float rating = shop.getUserRatings().get(currentUserId);
@@ -75,27 +73,14 @@ public class ShopAdapter extends RecyclerView.Adapter<ShopAdapter.ShopViewHolder
         holder.emailText.setText("✉️ " + (shop.getEmail() != null && !shop.getEmail().isEmpty() ? shop.getEmail() : "Non disponible"));
 
         // Promotion Badge
-        if (shop.isHasPromotion()) {
-            holder.promotionBadge.setVisibility(View.VISIBLE);
-        } else {
-            holder.promotionBadge.setVisibility(View.GONE);
-        }
+        holder.promotionBadge.setVisibility(shop.isHasPromotion() ? View.VISIBLE : View.GONE);
 
         // Image
         String imageUrl = shop.getImageUrl();
-        android.util.Log.d("ShopAdapter", "Loading image for shop: " + shop.getName() + ", imageUrl: " + imageUrl);
-
         if (imageUrl != null && !imageUrl.isEmpty()) {
-            Glide.with(context)
-                    .load(imageUrl)
-                    .centerCrop()
-                    .into(holder.shopImage);
+            Glide.with(context).load(imageUrl).centerCrop().into(holder.shopImage);
         } else {
-            android.util.Log.d("ShopAdapter", "No image URL for shop: " + shop.getName() + ", using placeholder");
-            Glide.with(context)
-                    .load(R.drawable.ic_launcher_background)
-                    .centerCrop()
-                    .into(holder.shopImage);
+            Glide.with(context).load(R.drawable.ic_launcher_background).centerCrop().into(holder.shopImage);
         }
 
         // Boutons
@@ -104,20 +89,17 @@ public class ShopAdapter extends RecyclerView.Adapter<ShopAdapter.ShopViewHolder
 
         // Listeners
         holder.itemView.setOnClickListener(v -> listener.onShopClick(shop, position));
-
-        holder.favoriteButton.setOnClickListener(v -> {
-            // Notifier le listener pour mettre à jour la DB ou l'interface favoris
-            listener.onFavoriteClick(shop, position);
-        });
-
+        holder.favoriteButton.setOnClickListener(v -> listener.onFavoriteClick(shop, position));
         holder.likeButton.setOnClickListener(v -> listener.onLikeClick(shop, position));
+        holder.shareButton.setOnClickListener(v -> listener.onShareClick(shop, position));
 
-        // 🌟 NOUVEAU : Listener pour le RatingBar
-        // On utilise un flag pour éviter les appels multiples lors du binding
-        holder.ratingBar.setOnRatingBarChangeListener(null); // Reset le listener
+        // 🌟 Bouton Chat
+        holder.chatButton.setOnClickListener(v -> listener.onChatClick(shop, position));
+
+        // RatingBar listener
+        holder.ratingBar.setOnRatingBarChangeListener(null); // reset
         holder.ratingBar.setOnRatingBarChangeListener((ratingBar, rating, fromUser) -> {
-            if (fromUser && rating > 0) { // Seulement si c'est l'utilisateur qui a changé la note
-                android.util.Log.d("ShopAdapter", "User rated shop: " + shop.getName() + " with " + rating + " stars");
+            if (fromUser && rating > 0) {
                 listener.onRatingChanged(shop, rating, holder.getAdapterPosition());
             }
         });
@@ -132,9 +114,9 @@ public class ShopAdapter extends RecyclerView.Adapter<ShopAdapter.ShopViewHolder
         TextView nameText, categoryText, locationText, likesCount;
         TextView ratingText, reviewsText, phoneText, emailText;
         TextView promotionBadge;
-        ImageButton favoriteButton, likeButton;
+        ImageButton favoriteButton, likeButton, shareButton, chatButton;
         ImageView shopImage;
-        RatingBar ratingBar; // 🌟 NOUVEAU
+        RatingBar ratingBar;
 
         public ShopViewHolder(@NonNull View itemView) {
             super(itemView);
@@ -149,8 +131,10 @@ public class ShopAdapter extends RecyclerView.Adapter<ShopAdapter.ShopViewHolder
             promotionBadge = itemView.findViewById(R.id.promotion_badge);
             favoriteButton = itemView.findViewById(R.id.btn_favorite);
             likeButton = itemView.findViewById(R.id.btn_like);
+            shareButton = itemView.findViewById(R.id.btn_share);
+            chatButton = itemView.findViewById(R.id.btnChat); // 🌟 nouveau bouton Chat
             shopImage = itemView.findViewById(R.id.shop_image);
-            ratingBar = itemView.findViewById(R.id.shop_rating_bar); // 🌟 NOUVEAU
+            ratingBar = itemView.findViewById(R.id.shop_rating_bar);
         }
     }
 
@@ -158,6 +142,8 @@ public class ShopAdapter extends RecyclerView.Adapter<ShopAdapter.ShopViewHolder
         void onShopClick(ShopModel shop, int position);
         void onFavoriteClick(ShopModel shop, int position);
         void onLikeClick(ShopModel shop, int position);
-        void onRatingChanged(ShopModel shop, float newRating, int position); // 🌟 Méthode pour gérer les évaluations
+        void onRatingChanged(ShopModel shop, float newRating, int position);
+        void onShareClick(ShopModel shop, int position);
+        void onChatClick(ShopModel shop, int position); // 🌟 nouveau callback Chat
     }
 }
