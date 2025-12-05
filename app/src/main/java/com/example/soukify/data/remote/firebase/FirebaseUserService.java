@@ -24,7 +24,8 @@ import java.util.concurrent.TimeUnit;
  * Firebase User Service - Handles user authentication and user data operations
  * Follows MVVM pattern by providing clean separation from UI layer
  */
-public class FirebaseUserService {
+public class 
+FirebaseUserService {
     private final FirebaseAuth auth;
     private final FirebaseFirestore firestore;
 

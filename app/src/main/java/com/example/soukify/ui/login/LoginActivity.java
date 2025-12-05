@@ -21,7 +21,6 @@ import androidx.lifecycle.ViewModelProvider;
 import com.example.soukify.MainActivity;
 import com.example.soukify.R;
 import com.example.soukify.ui.sign.SignActivity;
-import com.facebook.CallbackManager;
 import com.google.android.gms.auth.api.signin.GoogleSignIn;
 import com.google.android.gms.auth.api.signin.GoogleSignInAccount;
 import com.google.android.gms.auth.api.signin.GoogleSignInClient;
@@ -35,7 +34,7 @@ public class LoginActivity extends AppCompatActivity {
     private TextView logpasswrod, tvSignup;
     private ImageView googleimg;
 
-    private CallbackManager callbackManager;
+
     private LoginActivityViewModel loginViewModel;
     private GoogleSignInClient googleClient;
 
@@ -134,7 +133,7 @@ public class LoginActivity extends AppCompatActivity {
     private void initViewModel() {
         Toast.makeText(this, "initViewModel()", Toast.LENGTH_SHORT).show();
 
-        callbackManager = CallbackManager.Factory.create();
+
         loginViewModel = new ViewModelProvider(this).get(LoginActivityViewModel.class);
     }
 

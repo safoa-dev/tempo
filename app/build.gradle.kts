@@ -76,7 +76,10 @@ dependencies {
     annotationProcessor("com.github.bumptech.glide:compiler:4.16.0")
     // BCrypt for password hashing
     implementation("at.favre.lib:bcrypt:0.10.2")
-    
+
+    implementation("com.google.android.gms:play-services-auth:20.7.0")
+
+
     testImplementation(libs.junit)
     androidTestImplementation(libs.ext.junit)
     androidTestImplementation(libs.espresso.core)
