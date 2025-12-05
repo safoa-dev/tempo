@@ -1,11 +1,18 @@
 package com.example.soukify.data.repositories;
 
+import android.app.Activity;
 import android.app.Application;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
 import com.example.soukify.data.remote.FirebaseManager;
 import com.example.soukify.data.remote.firebase.FirebaseUserService;
 import com.example.soukify.data.models.UserModel;
+import com.google.firebase.auth.AuthCredential;
+import com.google.firebase.auth.FirebaseUser;
+import com.google.firebase.auth.GoogleAuthProvider;
+import com.google.firebase.auth.PhoneAuthCredential;
+import com.google.firebase.auth.PhoneAuthProvider;
+
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 
@@ -18,30 +25,61 @@ public class UserRepository {
     private final MutableLiveData<UserModel> currentUser = new MutableLiveData<>();
     private final MutableLiveData<String> errorMessage = new MutableLiveData<>();
     private final MutableLiveData<Boolean> isLoading = new MutableLiveData<>();
+
     private final Application application;
-    
+
+
+
+    public void sendPhoneVerificationCode(String phoneNumber, Activity activity,
+                                          PhoneAuthProvider.OnVerificationStateChangedCallbacks callbacks) {
+        isLoading.setValue(true);
+        errorMessage.setValue(null);
+
+        userService.sendPhoneVerificationCode(phoneNumber, activity, callbacks);
+    }
+    public void signInWithPhoneCredential(PhoneAuthCredential credential) {
+        isLoading.setValue(true);
+        errorMessage.setValue(null);
+
+        userService.signInWithPhoneAuthCredential(credential)
+                .addOnSuccessListener(authResult -> {
+                    FirebaseUser firebaseUser = authResult.getUser();
+                    if (firebaseUser != null) {
+                        // Charger le profil depuis Firestore
+                        loadUserProfile(firebaseUser.getUid());
+                    }
+                })
+                .addOnFailureListener(e -> {
+                    errorMessage.postValue("Phone sign-in failed: " + e.getMessage());
+                    isLoading.postValue(false);
+                });
+    }
+
+
+
+
     public UserRepository(Application application) {
         this.application = application;
         FirebaseManager firebaseManager = FirebaseManager.getInstance(application);
         this.userService = new FirebaseUserService(firebaseManager.getAuth(), firebaseManager.getFirestore());
     }
-    
+
     public LiveData<UserModel> getCurrentUser() {
         return currentUser;
     }
-    
+
     public LiveData<String> getErrorMessage() {
         return errorMessage;
     }
-    
+
     public LiveData<Boolean> getIsLoading() {
         return isLoading;
     }
-    
+
     public void signIn(String email, String password) {
         isLoading.setValue(true);
         errorMessage.setValue(null);
-        
+
         // Standard Firebase sign in with unique email
         userService.signIn(email, password)
                 .addOnSuccessListener(authResult -> {
@@ -54,11 +92,11 @@ public class UserRepository {
                     isLoading.postValue(false);
                 });
     }
-    
+
     public void signUp(String fullName, String email, String password, String phoneNumber) {
         isLoading.setValue(true);
         errorMessage.setValue(null);
-        
+
         // Standard Firebase sign up with unique email enforcement
         userService.signUp(email, password)
                 .addOnSuccessListener(authResult -> {
@@ -66,7 +104,7 @@ public class UserRepository {
                         String passwordHash = hashPassword(password);
                         UserModel user = new UserModel(fullName, email, phoneNumber, passwordHash);
                         user.setUserId(authResult.getUser().getUid());
-                        
+
                         userService.createUser(user)
                                 .addOnSuccessListener(aVoid -> {
                                     currentUser.postValue(user);
@@ -83,7 +121,7 @@ public class UserRepository {
                     isLoading.postValue(false);
                 });
     }
-    
+
     // Helper method to hash passwords using SHA-256
     private String hashPassword(String password) {
         try {
@@ -102,20 +140,24 @@ public class UserRepository {
             return null; // Fallback to null if hashing fails
         }
     }
-    
+
     public void signOut() {
         userService.signOut();
         currentUser.setValue(null);
         errorMessage.setValue(null);
     }
-    
+
+    private final MutableLiveData<String> successMessage = new MutableLiveData<>();
+
+    public LiveData<String> getSuccessMessage() { return successMessage; }
+
     public void resetPassword(String email) {
         isLoading.setValue(true);
         errorMessage.setValue(null);
-        
+
         userService.sendPasswordResetEmail(email)
                 .addOnSuccessListener(aVoid -> {
-                    errorMessage.postValue("Password reset email sent");
+                    successMessage.postValue("Password reset email sent. Check your inbox!");
                     isLoading.postValue(false);
                 })
                 .addOnFailureListener(e -> {
@@ -123,11 +165,12 @@ public class UserRepository {
                     isLoading.postValue(false);
                 });
     }
-    
+
+
     public void updateProfile(UserModel user) {
         isLoading.setValue(true);
         errorMessage.setValue(null);
-        
+
         userService.updateUser(user)
                 .addOnSuccessListener(aVoid -> {
                     currentUser.postValue(user);
@@ -138,7 +181,7 @@ public class UserRepository {
                     isLoading.postValue(false);
                 });
     }
-    
+
     /**
      * Updates both the user profile in Firestore and the authentication email
      * @param user The updated user model
@@ -148,10 +191,10 @@ public class UserRepository {
     public void updateProfileWithEmail(UserModel user, String newEmail, String password) {
         isLoading.setValue(true);
         errorMessage.setValue(null);
-        
+
         String currentEmail = userService.getCurrentUserEmail();
         android.util.Log.d("UserRepository", "Current email: " + currentEmail + ", New email: " + newEmail);
-        
+
         // Check if email needs to be changed
         if (newEmail != null && !newEmail.equals(currentEmail)) {
             android.util.Log.d("UserRepository", "Email change detected, starting re-authentication");
@@ -169,7 +212,7 @@ public class UserRepository {
                                                 android.util.Log.d("UserRepository", "Firestore profile updated successfully");
                                                 // Update SessionRepository with new email and name
                                                 SessionRepository.getInstance(application).updateUserEmail(newEmail, user.getFullName());
-                                                
+
                                                 currentUser.postValue(user);
                                                 isLoading.postValue(false);
                                                 android.util.Log.d("UserRepository", "Profile and email updated successfully");
@@ -197,14 +240,14 @@ public class UserRepository {
             updateProfile(user);
         }
     }
-    
+
     public void loadUserProfile() {
         String userId = userService.getCurrentUserId();
         if (userId != null) {
             loadUserProfile(userId);
         }
     }
-    
+
     private void loadUserProfile(String userId) {
         userService.getUser(userId)
                 .addOnSuccessListener(user -> {
@@ -216,12 +259,69 @@ public class UserRepository {
                     isLoading.postValue(false);
                 });
     }
-    
+
     public boolean isUserLoggedIn() {
         return userService.isUserLoggedIn();
     }
-    
+
     public String getCurrentUserId() {
         return userService.getCurrentUserId();
     }
+    // sign up avec google
+    public void signInWithGoogle(String idToken) {
+
+        isLoading.setValue(true);
+        errorMessage.setValue(null);
+
+        userService.signInWithGoogle(idToken)
+                .addOnSuccessListener(authResult -> {
+
+                    String uid = authResult.getUser().getUid();
+                    String name = authResult.getUser().getDisplayName();
+                    String email = authResult.getUser().getEmail();
+                    String photo = authResult.getUser().getPhotoUrl() != null ?
+                            authResult.getUser().getPhotoUrl().toString() : "";
+
+                    // Vérifier si l'utilisateur existe déjà
+                    userService.getUser(uid)
+                            .addOnSuccessListener(user -> {
+
+                                if (user != null) {
+                                    // User déjà enregistré → OK
+                                    currentUser.postValue(user);
+
+                                } else {
+                                    // Nouvel utilisateur Google → le créer dans Firestore
+                                    UserModel newUser = new UserModel(name, email, photo);
+                                    newUser.setUserId(uid);
+
+                                    userService.createUser(newUser)
+                                            .addOnSuccessListener(aVoid -> {
+                                                currentUser.postValue(newUser);
+                                            })
+                                            .addOnFailureListener(e -> {
+                                                errorMessage.postValue("Failed to create user profile: " + e.getMessage());
+                                            });
+                                }
+
+                                isLoading.postValue(false);
+                            })
+
+                            .addOnFailureListener(e -> {
+                                errorMessage.postValue("Failed to fetch user profile: " + e.getMessage());
+                                isLoading.postValue(false);
+                            });
+
+                })
+
+                .addOnFailureListener(e -> {
+                    errorMessage.postValue("Google Sign-In failed: " + e.getMessage());
+                    isLoading.postValue(false);
+                });
+    }
+
+
+
+
+
 }
