@@ -187,4 +187,5 @@
     <string name="current_password_hint">Current Password</string>
     <string name="enter_current_password">Enter your current password</string>
     <string name="password_required">Password required</string>
+    <string name="default_web_client_id">1018315867996-nsrrbkvbaqaqqr9o41lecv35tr04s6c4.apps.googleusercontent.com</string>
 </resources>
